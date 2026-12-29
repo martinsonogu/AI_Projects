@@ -41,6 +41,7 @@ Claude never runs anything itself. It only asks, and `run_agent` does the work.
 | --- | --- | --- |
 | `get_weather` | city, date | Maximum temperature (°C) and chance of rain, up to 14 days ahead |
 | `create_event` | title, date, start time | Adds the event to the in-memory `EVENTS` list |
+| `list_events` | none | Every event added since the program started |
 
 ## Make changes
 

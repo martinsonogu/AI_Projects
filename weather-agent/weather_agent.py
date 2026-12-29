@@ -7,7 +7,7 @@ Run:
     python weather_agent.py
 """
 import json
-from datetime import date
+from datetime import date, datetime
 
 import anthropic
 import requests
@@ -22,11 +22,16 @@ EVENTS = []  # a pretend calendar; Google Calendar replaces this later
 
 
 def get_weather(city, day):
-    place = requests.get(
+    found = requests.get(
         "https://geocoding-api.open-meteo.com/v1/search",
         params={"name": city, "count": 1},
         timeout=10,
-    ).json()["results"][0]
+    ).json()
+    if not found.get("results"):
+        raise ValueError(f"No place called '{city}' was found. "
+            "Do not retry with the same name. "
+            "Ask the user to check the spelling or give a larger nearby city.")
+    place = found["results"][0]
     daily = requests.get(
         "https://api.open-meteo.com/v1/forecast",
         params={
@@ -49,12 +54,24 @@ def get_weather(city, day):
 
 
 def create_event(title, day, time):
+    try:
+        datetime.strptime(f"{day} {time}", "%Y-%m-%d %H:%M")
+    except ValueError:
+        raise ValueError(f"'{day} {time}' is not a valid date and time. "
+            "Use YYYY-MM-DD for the day and 24-hour HH:MM for the time, "
+            "for example 2027-01-02 and 10:00.")
     event = {"title": title, "day": day, "time": time}
     EVENTS.append(event)
     return {"status": "created", "event": event}
 
-
-FUNCTIONS = {"get_weather": get_weather, "create_event": create_event}
+def list_events():
+    return {"events": EVENTS}
+    
+FUNCTIONS = {
+        "get_weather": get_weather, 
+        "create_event": create_event, 
+        "list_events": list_events
+}
 
 
 # --- 2. The schemas: all Claude ever sees of those functions --------------
@@ -84,6 +101,16 @@ TOOLS = [
             },
             "required": ["title", "day", "time"],
         },
+    },
+    {
+        "name": "list_events",
+        "description": (
+            "List every event on the user's calendar, with its title, day and time. "
+            "Use it when the user asks about their schedule, and always before "
+            "creating an event, to check for clashes. "
+            "If there is a clash, ask the user before booking."
+        ),
+        "input_schema": {"type": "object", "properties": {}},
     },
 ]
 
