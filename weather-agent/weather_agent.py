@@ -110,12 +110,18 @@ def run_agent(client, messages):
         for block in response.content:
             if block.type == "tool_use":
                 print(f"  [step {step}] {block.name}({block.input})")
-                output = FUNCTIONS[block.name](**block.input)
+                try:
+                    output = FUNCTIONS[block.name](**block.input)
+                    failed = False
+                except Exception as error:
+                    output = f"{type(error).__name__}: {error}"
+                    failed = True
                 print(f"           -> {output}")
                 results.append({
                     "type": "tool_result",
                     "tool_use_id": block.id,  # matches the answer to the request
                     "content": json.dumps(output),
+                    "is_error": failed,
                 })
         messages.append({"role": "user", "content": results})
 
