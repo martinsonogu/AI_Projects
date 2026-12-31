@@ -40,5 +40,7 @@ agent, code blocks clashes, but the model still controls the override, so the
 next step is a real approval prompt.
 
 ## Still to improve
-- Events disappear when the program quits.
-- Clashes are only prevented by the description, not by code.
+- The model decides when to override a clash. Next step: ask the user in code.
+- All-day events don't count as clashes.
+- Every event lasts one hour.
+- No automated tests yet.
