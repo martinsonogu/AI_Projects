@@ -7,8 +7,8 @@ Run:
     python weather_agent.py
 """
 import json
-from datetime import date, datetime
-
+from datetime import date, datetime, timedelta
+from google_calendar import get_service
 import anthropic
 import requests
 
@@ -17,8 +17,6 @@ MAX_STEPS = 10  # stops a confused agent from looping (and spending) forever
 
 
 # --- 1. The tools: ordinary Python functions ------------------------------
-
-EVENTS = []  # a pretend calendar; Google Calendar replaces this later
 
 
 def get_weather(city, day):
@@ -53,20 +51,62 @@ def get_weather(city, day):
     }
 
 
-def create_event(title, day, time):
+def create_event(title, day, time, allow_clash=False):
     try:
-        datetime.strptime(f"{day} {time}", "%Y-%m-%d %H:%M")
+        start = datetime.strptime(f"{day} {time}", "%Y-%m-%d %H:%M")
     except ValueError:
-        raise ValueError(f"'{day} {time}' is not a valid date and time. "
+        raise ValueError(
+            f"'{day} {time}' is not a valid date and time. "
             "Use YYYY-MM-DD for the day and 24-hour HH:MM for the time, "
-            "for example 2027-01-02 and 10:00.")
-    event = {"title": title, "day": day, "time": time}
-    EVENTS.append(event)
-    return {"status": "created", "event": event}
+            "for example 2027-01-02 and 10:00."
+        )
+    end = start + timedelta(hours=1)
+    calendar = get_service().events()
 
-def list_events():
-    return {"events": EVENTS}
-    
+    if not allow_clash:
+        found = calendar.list(
+            calendarId="primary",
+            timeMin=start.astimezone().isoformat(),
+            timeMax=end.astimezone().isoformat(),
+            singleEvents=True,
+        ).execute().get("items", [])
+        clashes = [e.get("summary", "(no title)") for e in found if "dateTime" in e["start"]]
+        if clashes:
+            raise ValueError(
+                f"Not booked: clashes with {', '.join(clashes)}. "
+                "Ask the user whether to pick another time or book anyway. "
+                "Only set allow_clash to true if they say to book anyway."
+            )
+
+    event = calendar.insert(
+        calendarId="primary",
+        body={
+            "summary": title,
+            "start": {"dateTime": start.astimezone().isoformat()},
+            "end": {"dateTime": end.astimezone().isoformat()},
+        },
+    ).execute()
+    return {"status": "created", "title": title, "start": event["start"]["dateTime"]}
+
+def list_events(start_day, end_day):
+    start = datetime.strptime(start_day, "%Y-%m-%d")
+    end = datetime.strptime(end_day, "%Y-%m-%d") + timedelta(days=1)
+    found = get_service().events().list(
+        calendarId="primary",
+        timeMin=start.astimezone().isoformat(),
+        timeMax=end.astimezone().isoformat(),
+        singleEvents=True,
+        orderBy="startTime",
+        maxResults=50,
+    ).execute().get("items", [])
+    return {"events": [
+        {
+            "title": e.get("summary", "(no title)"),
+            "start": e["start"].get("dateTime", e["start"].get("date")),
+            "end": e["end"].get("dateTime", e["end"].get("date")),
+        }
+        for e in found
+    ]}
 FUNCTIONS = {
         "get_weather": get_weather, 
         "create_event": create_event, 
@@ -98,19 +138,30 @@ TOOLS = [
                 "title": {"type": "string"},
                 "day": {"type": "string", "description": "Date as YYYY-MM-DD"},
                 "time": {"type": "string", "description": "24-hour start time as HH:MM"},
+                "allow_clash": {
+                    "type": "boolean",
+                    "description": "True only if the user has agreed to a double booking.",
+                },
             },
             "required": ["title", "day", "time"],
         },
     },
-    {
+        {
         "name": "list_events",
         "description": (
-            "List every event on the user's calendar, with its title, day and time. "
+            "List the events on the user's calendar between two days, inclusive. "
             "Use it when the user asks about their schedule, and always before "
             "creating an event, to check for clashes. "
             "If there is a clash, ask the user before booking."
         ),
-        "input_schema": {"type": "object", "properties": {}},
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "start_day": {"type": "string", "description": "First day, YYYY-MM-DD"},
+                "end_day": {"type": "string", "description": "Last day, YYYY-MM-DD"},
+            },
+            "required": ["start_day", "end_day"],
+        },
     },
 ]
 

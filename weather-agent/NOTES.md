@@ -33,6 +33,12 @@ an argument wrong, so my code checks it before anything happens. If it's invalid
 I send back a clear error so Claude can correct it. For example, my calendar
 rejects a booking at 25:00.
 
+**Q: How do you stop an agent taking an action the user didn't approve?**
+A: Don't rely on the prompt. Checks belong in code, and for risky actions the
+program should ask the user directly before running the tool. In my calendar
+agent, code blocks clashes, but the model still controls the override, so the
+next step is a real approval prompt.
+
 ## Still to improve
 - Events disappear when the program quits.
 - Clashes are only prevented by the description, not by code.
